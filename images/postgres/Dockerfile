@@ -1,0 +1,2 @@
+ARG POSTGRES_VERSION
+FROM docker.io/library/postgres:${POSTGRES_VERSION}
