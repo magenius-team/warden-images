@@ -1,5 +1,6 @@
 ARG ENV_SOURCE_IMAGE
 ARG PHP_VERSION
+ARG PHP_BASE_IMAGE=${ENV_SOURCE_IMAGE:-php}:${PHP_VERSION}-fpm-alpine
 
 FROM public.ecr.aws/docker/library/golang:alpine AS mhs-builder
 # Persist root distrust on Alpine branches with older CA packages.
@@ -13,7 +14,7 @@ RUN go install github.com/mailhog/mhsendmail@latest
 
 FROM axllent/mailpit:latest AS mps-builder
 
-FROM ${ENV_SOURCE_IMAGE:-php}:${PHP_VERSION}-fpm-alpine
+FROM ${PHP_BASE_IMAGE}
 USER root
 ARG PHP_VERSION
 

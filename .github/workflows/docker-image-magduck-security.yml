@@ -9,6 +9,7 @@ on:
         required: true
         options:
           - ingress
+          - php-fpm
 
 permissions:
   contents: read
@@ -19,7 +20,7 @@ concurrency:
 
 jobs:
   ingress:
-    if: github.ref == 'refs/heads/main' && inputs.component == 'ingress'
+    if: github.repository == 'magenius-team/warden-images' && github.ref == 'refs/heads/main' && inputs.component == 'ingress'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -54,7 +55,7 @@ jobs:
           build-args: ${{ matrix.base }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:${{ matrix.version }}
+          tags: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}:ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.version }}
           provenance: mode=max
           sbom: true
       - name: Verify both published platform images
@@ -65,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           for platform in linux/amd64 linux/arm64; do
+            docker pull --platform "$platform" "$IMAGE"
             case "$KIND" in
               traefik)
                 output="$(docker run --rm --platform "$platform" "$IMAGE" version)"
@@ -80,4 +82,64 @@ jobs:
                 ;;
             esac
           done
+          tags=(--tag "${IMAGE%@*}:$VERSION")
+          if [[ "$KIND" == nginx ]]; then tags+=(--tag "${IMAGE%@*}:1.30"); fi
+          docker buildx imagetools create "${tags[@]}" "$IMAGE"
           printf '%s\n' "$IMAGE" >> "$GITHUB_STEP_SUMMARY"
+
+  php-base:
+    if: github.repository == 'magenius-team/warden-images' && github.ref == 'refs/heads/main' && inputs.component == 'php-fpm'
+    uses: ./.github/workflows/build-magduck-php.yml
+    with:
+      recipe: base
+      tag: 8.4.28
+      build-args: |
+        PHP_VERSION=8.4.28
+        PHP_BASE_IMAGE=public.ecr.aws/docker/library/php:8.4.28-fpm-alpine@sha256:c0e41e0c856bf97b2e749f40a804031ce938d0d496c4c7d91ad416d993172826
+
+  php-node22:
+    needs: php-base
+    uses: ./.github/workflows/build-magduck-php.yml
+    with:
+      recipe: node
+      tag: 8.4.28-node22
+      build-args: |
+        ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
+        PHP_VERSION=8.4.28@${{ needs.php-base.outputs.digest }}
+        NODE_VERSION=22
+
+  php-node24:
+    needs: php-base
+    uses: ./.github/workflows/build-magduck-php.yml
+    with:
+      recipe: node
+      tag: 8.4.28-node24
+      build-args: |
+        ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
+        PHP_VERSION=8.4.28@${{ needs.php-base.outputs.digest }}
+        NODE_VERSION=24
+
+  php-magento:
+    needs: php-node22
+    uses: ./.github/workflows/build-magduck-php.yml
+    with:
+      recipe: magento2
+      tag: 8.4.28-node22-magento2
+      build-args: |
+        ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
+        PHP_VERSION=8.4.28-node22@${{ needs.php-node22.outputs.digest }}
+
+  php-profilers:
+    needs: [php-node22, php-node24, php-magento]
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [node22, node24, node22-magento2]
+        recipe: [xdebug3, spx, xhprof, blackfire]
+    uses: ./.github/workflows/build-magduck-php.yml
+    with:
+      recipe: ${{ matrix.recipe }}
+      tag: 8.4.28-${{ matrix.runtime }}-${{ matrix.recipe }}
+      build-args: |
+        ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
+        PHP_VERSION=8.4.28-${{ matrix.runtime }}@${{ matrix.runtime == 'node22' && needs.php-node22.outputs.digest || matrix.runtime == 'node24' && needs.php-node24.outputs.digest || needs.php-magento.outputs.digest }}

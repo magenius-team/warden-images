@@ -31,7 +31,7 @@ RUN sed -i 's/\(#compdef n98-magerun2.phar\)/\1 n98-magerun2=n98-magerun2.phar n
 # Mage2 TV Cache
 RUN mkdir /home/www-data/mage-cache-clean \
     && cd /home/www-data/mage-cache-clean \
-    && composer2 require mage2tv/magento-cache-clean \
+    && composer2 require --no-interaction mage-os/magento-cache-clean:1.2.0 \
     && ln -s /home/www-data/mage-cache-clean/vendor/bin/cache-clean.js /usr/local/bin/cache-clean.js \
     && ln -s /home/www-data/mage-cache-clean/vendor/bin/cache-clean.js /usr/local/bin/cache-clean \
     && chmod +rx -R /home/www-data/mage-cache-clean
