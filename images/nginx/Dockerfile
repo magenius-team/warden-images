@@ -1,5 +1,6 @@
 ARG NGINX_VERSION
-FROM public.ecr.aws/docker/library/nginx:${NGINX_VERSION}-alpine
+ARG NGINX_BASE_IMAGE=public.ecr.aws/docker/library/nginx:${NGINX_VERSION}-alpine
+FROM ${NGINX_BASE_IMAGE}
 RUN apk add --no-cache bash shadow
 
 ENV NGINX_UPSTREAM_HOST           php-fpm
