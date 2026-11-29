@@ -1,81 +1,126 @@
 name: Docker Image PostgreSQL
 
 on:
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish the images to GHCR (main branch only)
-        type: boolean
-        required: true
-        default: false
-  push:
-    branches:
-      - main
+  pull_request:
     paths:
       - images/postgres/**
       - .github/workflows/docker-image-postgres.yml
+  push:
+    branches: [main]
+    paths:
+      - images/postgres/**
+      - .github/workflows/docker-image-postgres.yml
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified multi-platform image to GHCR
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
-jobs:
-  build-matrix:
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
-    steps:
-      - name: Validate PostgreSQL matrix
-        id: set-matrix
-        env:
-          POSTGRES_MATRIX: ${{ vars.POSTGRES_MATRIX }}
-        shell: bash
-        run: |
-          matrix="$(jq -cse '
-            if length == 1 then .[0] else error("POSTGRES_MATRIX must be one JSON object") end |
-            if type == "object" and keys == ["version"] then
-              if (.version | type == "array") then
-                if (.version | length > 0 and length <= 256)
-                  and all(.version[]; if type == "string" then test("\\A[0-9]+\\.[0-9]+(\\.[0-9]+)?\\z") else false end)
-                  and ((.version | unique | length) == (.version | length))
-                then . else error("POSTGRES_MATRIX requires unique numeric version strings") end
-              else error("POSTGRES_MATRIX.version must be an array") end
-            else error("POSTGRES_MATRIX must contain only the version key") end
-          ' <<< "$POSTGRES_MATRIX")"
-          test -n "$matrix"
-          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
+concurrency:
+  group: postgres-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
-  postgres:
-    needs: build-matrix
-    name: PostgreSQL
-    if: github.repository == 'magenius-team/warden-images' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+jobs:
+  verify:
+    name: Verify PostgreSQL on ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: ${{ fromJSON(needs.build-matrix.outputs.matrix) }}
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Build and verify initialization and persisted data
+        shell: bash
+        env:
+          PG_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          image=warden-postgres-smoke:17.12
+          container=warden-postgres-smoke
+          volume=warden-postgres-smoke-data
+          docker build --platform "linux/$PG_ARCH" -t "$image" images/postgres
+          test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$PG_ARCH"
+          docker volume create "$volume"
+          cleanup() {
+            if docker container inspect "$container" >/dev/null 2>&1; then
+              docker stop "$container"
+              docker rm "$container"
+            fi
+            docker volume rm "$volume"
+          }
+          trap cleanup EXIT
+          start() {
+            docker run -d --name "$container" --network none \
+              --mount "type=volume,src=$volume,dst=/var/lib/postgresql/data" \
+              -e POSTGRES_USER=fixture -e POSTGRES_DB=fixture \
+              -e POSTGRES_PASSWORD=ci-fixture-only "$image"
+            for attempt in {1..60}; do
+              if sql 'SELECT 1' >/dev/null 2>&1; then
+                return
+              fi
+              sleep 1
+            done
+            docker logs "$container"
+            return 1
+          }
+          sql() {
+            docker exec -e PGPASSWORD=ci-fixture-only "$container" \
+              psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U fixture -d fixture -c "$1"
+          }
+          start
+          test "$(sql 'SHOW server_version_num')" = 170012
+          sql "CREATE TABLE sentinel(value text); INSERT INTO sentinel VALUES ('retained');"
+          docker stop "$container"
+          docker rm "$container"
+          start
+          test "$(sql 'SELECT value FROM sentinel')" = retained
 
-      - name: Login to GitHub Container Registry
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && !env.ACT
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+  publish:
+    name: Publish verified PostgreSQL index
+    needs: verify
+    if: >-
+      github.repository == 'magenius-team/warden-images' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      inputs.publish == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        if: ${{ !env.ACT }}
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        id: image
         with:
           context: images/postgres
           platforms: linux/amd64,linux/arm64
-          build-args: POSTGRES_VERSION=${{ matrix.version }}
-          push: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && !env.ACT }}
-          tags: ghcr.io/magenius-team/postgres:${{ matrix.version }}
+          push: ${{ !env.ACT }}
+          tags: ghcr.io/magenius-team/postgres:17.12
+      - name: Record the published index digest
+        if: ${{ !env.ACT }}
+        env:
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+        run: printf '`ghcr.io/magenius-team/postgres:17.12@%s`\n' "$IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
