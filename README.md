@@ -2,25 +2,26 @@
 
 This repository contain image build configurations used in Magenius fork of [Warden](https://github.com/magenius-team/warden).
 
-## Available Service Images
+## Image build settings
 
-Repository Actions variables carry image release settings. Set the following
-values as JSON objects where indicated:
+Repository Actions variables carry image versions and optional base pins.
 
-- `MAGDUCK_INGRESS_MATRIX` uses an `include` array with `image`, `version`,
-  `base`, and optional `series` per entry. Traefik's `base` is
-  `version@sha256:digest`; Nginx's is a fully qualified Docker Official Image
-  reference. Set `series` to a major.minor alias when required.
-- `MAGDUCK_PHP_RELEASE` specifies `version`, `phpBase`, `goBase`,
-  `primaryNode`, `primaryNodeBase`, `secondaryNode`, and `secondaryNodeBase`.
-  `MAGENTO_CACHE_CLEAN_VERSION` is the Composer package version used by
-  Magento 2 builds.
+- `TRAEFIK_MATRIX` and `NGINX_MATRIX` contain a JSON object with a
+  `version` array. Optional `TRAEFIK_BASE_IMAGES` and `NGINX_BASE_IMAGES`
+  are JSON maps from a matrix version to a full upstream image reference.
+- `PHP_VERSIONS` and `NODE_VERSIONS` feed the shared PHP matrices.
+  `PHP_BASE_IMAGES` and `PHP_NODE_BASE_IMAGES` optionally map a version to
+  a full upstream image reference. `PHP_GO_BUILDER_IMAGE` optionally supplies
+  the Go builder image, and `MAGENTO_CACHE_CLEAN_VERSION` supplies the
+  Composer package version used by Magento 2 builds.
 - `ALLURE_MATRIX` uses `include` entries with `version` and upstream Git `ref`.
   `RUSTFS_MATRIX` uses `include` entries with `version` and `rclone`.
 - `PORTAINER_SOURCE_IMAGE` is the full source image reference, and
   `PORTAINER_TAG` is its GHCR mirror tag.
 
 See [PostgreSQL](docs/postgres.md) for its version matrix and base digest inputs.
+
+## Available Service Images
 
 | Service                 | Versions | Build |
 |:------------------------|:---------|:------|
@@ -65,8 +66,8 @@ docker buildx build \
   --tag allure:2.44.0-candidate --load images/allure
 ```
 
-The workflow defines `ghcr.io/${{ github.repository_owner }}/allure:2.44.0`
-with publication restricted to `main` outside `ACT`. Its definition is not
+The workflow publishes the tags configured in `ALLURE_MATRIX` on `main`
+outside `ACT`. Its definition is not
 evidence of a successful build or publication. The initial push triggers the
 multi-platform build and publication; their results remain unverified.
 Final ELF architecture checks for Bash/Java/Python and native API/history

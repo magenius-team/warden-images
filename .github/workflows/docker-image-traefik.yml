@@ -21,8 +21,11 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - id: set-matrix
-        run: echo "matrix=${{ vars.TRAEFIK_MATRIX }}" >> $GITHUB_OUTPUT
-      - run: echo "Matrix:\n";echo '${{ steps.set-matrix.outputs.matrix }}'
+        env:
+          MATRIX: ${{ vars.TRAEFIK_MATRIX }}
+        run: |
+          matrix="$(jq -ce . <<< "$MATRIX")"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
   traefik:
     needs: build-matrix
@@ -57,7 +60,9 @@ jobs:
           file: images/traefik/Dockerfile
           context: images/traefik/context
           platforms: linux/amd64,linux/arm64
-          build-args: TRAEFIK_VERSION=${{ matrix.version }}
+          build-args: |
+            TRAEFIK_VERSION=${{ matrix.version }}
+            TRAEFIK_BASE_IMAGE=${{ fromJSON(vars.TRAEFIK_BASE_IMAGES || '{}')[matrix.version] || format('docker.io/library/traefik:{0}', matrix.version) }}
           push: ${{ github.ref == 'refs/heads/main' && !env.ACT }}
           tags: ghcr.io/${{ github.repository_owner }}/traefik:${{ matrix.version }}
 

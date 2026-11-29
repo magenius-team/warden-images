@@ -52,6 +52,8 @@ jobs:
           build-args: |
             PHP_VERSION=${{ matrix.php_version }}
             ENV_SOURCE_IMAGE=public.ecr.aws/docker/library/php
+            PHP_BASE_IMAGE=${{ fromJSON(vars.PHP_BASE_IMAGES || '{}')[matrix.php_version] || format('public.ecr.aws/docker/library/php:{0}-fpm-alpine', matrix.php_version) }}
+            GO_BUILDER_IMAGE=${{ vars.PHP_GO_BUILDER_IMAGE || 'public.ecr.aws/docker/library/golang:alpine' }}
           push: ${{ github.ref == 'refs/heads/main' && !env.ACT }}
           tags: ghcr.io/${{ github.repository_owner }}/php-fpm:${{ matrix.php_version }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository_owner }}/php-fpm:${{ matrix.php_version }}-buildcache
@@ -94,6 +96,7 @@ jobs:
             ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
             PHP_VERSION=${{ matrix.php_version }}
             NODE_VERSION=${{ (matrix.php_version <= '8.0' && matrix.node_version > 20) && '20' || matrix.node_version }}
+            NODE_BASE_IMAGE=${{ fromJSON(vars.PHP_NODE_BASE_IMAGES || '{}')[(matrix.php_version <= '8.0' && matrix.node_version > 20) && '20' || matrix.node_version] || format('public.ecr.aws/docker/library/node:{0}-alpine', (matrix.php_version <= '8.0' && matrix.node_version > 20) && '20' || matrix.node_version) }}
           push: ${{ github.ref == 'refs/heads/main' && !env.ACT }}
           tags: ghcr.io/${{ github.repository_owner }}/php-fpm:${{ matrix.php_version }}-node${{ matrix.node_version }}
 

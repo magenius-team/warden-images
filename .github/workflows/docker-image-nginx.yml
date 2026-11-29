@@ -21,8 +21,11 @@ jobs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - id: set-matrix
-        run: echo "matrix=${{ vars.NGINX_MATRIX }}" >> $GITHUB_OUTPUT
-      - run: echo "Matrix:\n";echo '${{ steps.set-matrix.outputs.matrix }}'
+        env:
+          MATRIX: ${{ vars.NGINX_MATRIX }}
+        run: |
+          matrix="$(jq -ce . <<< "$MATRIX")"
+          printf 'matrix=%s\n' "$matrix" >> "$GITHUB_OUTPUT"
 
   nginx:
     needs: build-matrix
@@ -56,7 +59,9 @@ jobs:
         with:
           context: images/nginx
           platforms: linux/amd64,linux/arm64
-          build-args: NGINX_VERSION=${{ matrix.version }}
+          build-args: |
+            NGINX_VERSION=${{ matrix.version }}
+            NGINX_BASE_IMAGE=${{ fromJSON(vars.NGINX_BASE_IMAGES || '{}')[matrix.version] || format('docker.io/library/nginx:{0}-alpine', matrix.version) }}
           push: ${{ github.ref == 'refs/heads/main' && !env.ACT }}
           tags: ghcr.io/${{ github.repository_owner }}/nginx:${{ matrix.version }}
 
