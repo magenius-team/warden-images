@@ -1,8 +1,9 @@
 ARG ENV_SOURCE_IMAGE
 ARG PHP_VERSION
 ARG PHP_BASE_IMAGE=${ENV_SOURCE_IMAGE:-php}:${PHP_VERSION}-fpm-alpine
+ARG GO_BUILDER_IMAGE=public.ecr.aws/docker/library/golang:alpine
 
-FROM public.ecr.aws/docker/library/golang:alpine AS mhs-builder
+FROM ${GO_BUILDER_IMAGE} AS mhs-builder
 # Persist root distrust on Alpine branches with older CA packages.
 RUN apk add --no-cache --upgrade ca-certificates ca-certificates-bundle \
     && sed -i \

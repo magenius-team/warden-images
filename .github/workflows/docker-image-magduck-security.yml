@@ -90,16 +90,19 @@ jobs:
   php-base:
     if: github.repository == 'magenius-team/warden-images' && github.ref == 'refs/heads/main' && inputs.component == 'php-fpm'
     uses: ./.github/workflows/build-magduck-php.yml
+    secrets: inherit
     with:
       recipe: base
       tag: 8.4.28
       build-args: |
         PHP_VERSION=8.4.28
-        PHP_BASE_IMAGE=public.ecr.aws/docker/library/php:8.4.28-fpm-alpine@sha256:c0e41e0c856bf97b2e749f40a804031ce938d0d496c4c7d91ad416d993172826
+        PHP_BASE_IMAGE=docker.io/library/php:8.4.28-fpm-alpine@sha256:c0e41e0c856bf97b2e749f40a804031ce938d0d496c4c7d91ad416d993172826
+        GO_BUILDER_IMAGE=docker.io/library/golang:alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280
 
   php-node22:
     needs: php-base
     uses: ./.github/workflows/build-magduck-php.yml
+    secrets: inherit
     with:
       recipe: node
       tag: 8.4.28-node22
@@ -107,10 +110,12 @@ jobs:
         ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
         PHP_VERSION=8.4.28@${{ needs.php-base.outputs.digest }}
         NODE_VERSION=22
+        NODE_BASE_IMAGE=docker.io/library/node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 
   php-node24:
     needs: php-base
     uses: ./.github/workflows/build-magduck-php.yml
+    secrets: inherit
     with:
       recipe: node
       tag: 8.4.28-node24
@@ -118,10 +123,12 @@ jobs:
         ENV_SOURCE_IMAGE=ghcr.io/${{ github.repository_owner }}/php-fpm
         PHP_VERSION=8.4.28@${{ needs.php-base.outputs.digest }}
         NODE_VERSION=24
+        NODE_BASE_IMAGE=docker.io/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
 
   php-magento:
     needs: php-node22
     uses: ./.github/workflows/build-magduck-php.yml
+    secrets: inherit
     with:
       recipe: magento2
       tag: 8.4.28-node22-magento2
@@ -137,6 +144,7 @@ jobs:
         runtime: [node22, node24, node22-magento2]
         recipe: [xdebug3, spx, xhprof, blackfire]
     uses: ./.github/workflows/build-magduck-php.yml
+    secrets: inherit
     with:
       recipe: ${{ matrix.recipe }}
       tag: 8.4.28-${{ matrix.runtime }}-${{ matrix.recipe }}

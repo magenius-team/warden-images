@@ -1,8 +1,9 @@
 ARG ENV_SOURCE_IMAGE
 ARG PHP_VERSION
 ARG NODE_VERSION
+ARG NODE_BASE_IMAGE=public.ecr.aws/docker/library/node:${NODE_VERSION}-alpine
 
-FROM public.ecr.aws/docker/library/node:${NODE_VERSION}-alpine AS node
+FROM ${NODE_BASE_IMAGE} AS node
 # Persist root distrust on Alpine branches with older CA packages.
 RUN apk add --no-cache --upgrade ca-certificates ca-certificates-bundle \
     && sed -i \
