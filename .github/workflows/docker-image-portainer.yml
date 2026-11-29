@@ -12,7 +12,23 @@ jobs:
   portainer:
     name: Portainer Mirror
     runs-on: ubuntu-latest
+    env:
+      SOURCE_IMAGE: ${{ vars.PORTAINER_SOURCE_IMAGE }}
+      TARGET_TAG: ${{ vars.PORTAINER_TAG }}
     steps:
+      - name: Validate image configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "$SOURCE_IMAGE" =~ ^docker\.io/portainer/portainer-ce(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?|@sha256:[0-9a-f]{64})$ ]]; then
+            echo "::error::PORTAINER_SOURCE_IMAGE must be a tagged or digest-pinned Docker Hub Portainer CE reference"
+            exit 1
+          fi
+          if ! [[ "$TARGET_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::PORTAINER_TAG must be a valid image tag"
+            exit 1
+          fi
+
       - name: Login to Github Container Registry
         uses: docker/login-action@v4.8.0
         with:
@@ -31,12 +47,7 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y skopeo
 
-      - name: Choose latest source
-        id: choose-source
-        run: echo "source=docker.io/portainer/portainer-ce:alpine" >> "${GITHUB_OUTPUT}"
-
-      - name: Copy selected latest to owner GHCR
+      - name: Copy selected image to owner GHCR
         env:
-          SOURCE_IMAGE: ${{ steps.choose-source.outputs.source }}
-          TARGET_IMAGE: ghcr.io/${{ github.repository_owner }}/portainer-ce:alpine
-        run: skopeo copy --all "docker://${SOURCE_IMAGE}" "docker://${TARGET_IMAGE}"
+          TARGET_REPOSITORY: ghcr.io/${{ github.repository_owner }}/portainer-ce
+        run: skopeo copy --all "docker://${SOURCE_IMAGE}" "docker://${TARGET_REPOSITORY}:${TARGET_TAG}"

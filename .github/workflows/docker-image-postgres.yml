@@ -26,18 +26,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  resolve:
+    name: Resolve PostgreSQL versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      builds: ${{ steps.matrix.outputs.builds }}
+      verification: ${{ steps.matrix.outputs.verification }}
+    steps:
+      - name: Resolve configured versions to immutable base images
+        id: matrix
+        shell: bash
+        env:
+          POSTGRES_MATRIX: ${{ vars.POSTGRES_MATRIX }}
+          POSTGRES_BASE_DIGESTS: ${{ vars.POSTGRES_BASE_DIGESTS }}
+        run: |
+          set -euo pipefail
+          versions="$(jq -cse '
+            if length != 1 then error("POSTGRES_MATRIX must be one JSON object") else .[0] end
+            | if type != "object" or keys != ["version"] then
+              error("POSTGRES_MATRIX must be an object with a version array")
+            else .version end
+            | if type != "array" or length == 0 or length > 128 then
+                error("POSTGRES_MATRIX.version must contain 1 to 128 versions")
+              elif any(.[]; type != "string") or length != (unique | length) then
+                error("POSTGRES_MATRIX.version requires unique version strings")
+              elif any(.[]; test("\\A([1-9][0-9]{1,2}\\.(0|[1-9][0-9]?)|[1-9]\\.(0|[1-9][0-9]?)\\.(0|[1-9][0-9]?))\\z") | not) then
+                error("POSTGRES_MATRIX.version must use full numeric release versions")
+              else . end
+          ' <<< "$POSTGRES_MATRIX")"
+          pins="$POSTGRES_BASE_DIGESTS"
+          if [[ -z "$pins" ]]; then pins='{}'; fi
+          jq -se 'if length != 1 then false else .[0] | type == "object" and
+            all(.[]; if type == "string" then test("\\Asha256:[0-9a-f]{64}\\z") else false end)
+            end' <<< "$pins" >/dev/null
+          builds='[]'
+          while IFS= read -r version; do
+            IFS=. read -r major minor patch <<< "$version"
+            if (( major >= 10 )); then
+              version_number=$((major * 10000 + minor))
+            else
+              version_number=$((major * 10000 + minor * 100 + patch))
+            fi
+            source="docker.io/library/postgres:$version"
+            pinned="$(jq -r --arg version "$version" '.[$version] // ""' <<< "$pins")"
+            if [[ -n "$pinned" ]]; then source+="@$pinned"; fi
+            descriptor="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$source")"
+            digest="$(jq -er '
+              [.manifests[].platform | select(.os == "linux") | .architecture] as $platforms
+              | if ($platforms | index("amd64")) == null or ($platforms | index("arm64")) == null
+                then error("base image must provide linux/amd64 and linux/arm64") else .digest end
+              | select(test("\\Asha256:[0-9a-f]{64}\\z"))
+            ' <<< "$descriptor")"
+            test -z "$pinned" || test "$digest" = "$pinned"
+            builds="$(jq -c --arg version "$version" --argjson version_number "$version_number" \
+              --arg base "docker.io/library/postgres:$version@$digest" \
+              '. + [{version: $version, version_number: $version_number, base: $base}]' <<< "$builds")"
+          done < <(jq -r '.[]' <<< "$versions")
+          verification="$(jq -c '[.[] | . as $build |
+            $build + {runner: "ubuntu-24.04", arch: "amd64"},
+            $build + {runner: "ubuntu-24.04-arm", arch: "arm64"}]' <<< "$builds")"
+          printf 'builds=%s\nverification=%s\n' "$builds" "$verification" >> "$GITHUB_OUTPUT"
+
   verify:
-    name: Verify PostgreSQL on ${{ matrix.arch }}
+    name: Verify PostgreSQL ${{ matrix.version }} on ${{ matrix.arch }}
+    needs: resolve
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: amd64
-          - runner: ubuntu-24.04-arm
-            arch: arm64
+        include: ${{ fromJSON(needs.resolve.outputs.verification) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -46,13 +105,22 @@ jobs:
         shell: bash
         env:
           PG_ARCH: ${{ matrix.arch }}
+          PG_VERSION: ${{ matrix.version }}
+          PG_VERSION_NUMBER: ${{ matrix.version_number }}
+          POSTGRES_BASE_IMAGE: ${{ matrix.base }}
         run: |
           set -euo pipefail
-          image=warden-postgres-smoke:17.12
+          image="warden-postgres-smoke:$PG_VERSION"
           container=warden-postgres-smoke
           volume=warden-postgres-smoke-data
-          docker build --platform "linux/$PG_ARCH" -t "$image" images/postgres
+          docker build --platform "linux/$PG_ARCH" --build-arg POSTGRES_BASE_IMAGE \
+            -t "$image" images/postgres
           test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$PG_ARCH"
+          data_volume="$(docker image inspect --format '{{range $path, $volume := .Config.Volumes}}{{println $path}}{{end}}' "$image")"
+          case "$data_volume" in
+            /var/lib/postgresql/data|/var/lib/postgresql) ;;
+            *) echo "::error::Unexpected PostgreSQL data volume"; exit 1 ;;
+          esac
           docker volume create "$volume"
           cleanup() {
             if docker container inspect "$container" >/dev/null 2>&1; then
@@ -64,7 +132,7 @@ jobs:
           trap cleanup EXIT
           start() {
             docker run -d --name "$container" --network none \
-              --mount "type=volume,src=$volume,dst=/var/lib/postgresql/data" \
+              --mount "type=volume,src=$volume,dst=$data_volume" \
               -e POSTGRES_USER=fixture -e POSTGRES_DB=fixture \
               -e POSTGRES_PASSWORD=ci-fixture-only "$image"
             for attempt in {1..60}; do
@@ -81,7 +149,7 @@ jobs:
               psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -U fixture -d fixture -c "$1"
           }
           start
-          test "$(sql 'SHOW server_version_num')" = 170012
+          test "$(sql 'SHOW server_version_num')" = "$PG_VERSION_NUMBER"
           sql "CREATE TABLE sentinel(value text); INSERT INTO sentinel VALUES ('retained');"
           docker stop "$container"
           docker rm "$container"
@@ -89,8 +157,8 @@ jobs:
           test "$(sql 'SELECT value FROM sentinel')" = retained
 
   publish:
-    name: Publish verified PostgreSQL index
-    needs: verify
+    name: Publish verified PostgreSQL ${{ matrix.version }} index
+    needs: [resolve, verify]
     if: >-
       github.repository == 'magenius-team/warden-images' &&
       github.ref == 'refs/heads/main' &&
@@ -98,6 +166,10 @@ jobs:
       inputs.publish == true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.resolve.outputs.builds) }}
     permissions:
       contents: read
       packages: write
@@ -117,10 +189,12 @@ jobs:
         with:
           context: images/postgres
           platforms: linux/amd64,linux/arm64
+          build-args: POSTGRES_BASE_IMAGE=${{ matrix.base }}
           push: ${{ !env.ACT }}
-          tags: ghcr.io/magenius-team/postgres:17.12
+          tags: ghcr.io/magenius-team/postgres:${{ matrix.version }}
       - name: Record the published index digest
         if: ${{ !env.ACT }}
         env:
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
-        run: printf '`ghcr.io/magenius-team/postgres:17.12@%s`\n' "$IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"
+          PG_VERSION: ${{ matrix.version }}
+        run: printf '`ghcr.io/magenius-team/postgres:%s@%s`\n' "$PG_VERSION" "$IMAGE_DIGEST" >> "$GITHUB_STEP_SUMMARY"

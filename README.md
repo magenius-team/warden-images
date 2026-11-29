@@ -4,6 +4,24 @@ This repository contain image build configurations used in Magenius fork of [War
 
 ## Available Service Images
 
+Repository Actions variables carry image release settings. Set the following
+values as JSON objects where indicated:
+
+- `MAGDUCK_INGRESS_MATRIX` uses an `include` array with `image`, `version`,
+  `base`, and optional `series` per entry. Traefik's `base` is
+  `version@sha256:digest`; Nginx's is a fully qualified Docker Official Image
+  reference. Set `series` to a major.minor alias when required.
+- `MAGDUCK_PHP_RELEASE` specifies `version`, `phpBase`, `goBase`,
+  `primaryNode`, `primaryNodeBase`, `secondaryNode`, and `secondaryNodeBase`.
+  `MAGENTO_CACHE_CLEAN_VERSION` is the Composer package version used by
+  Magento 2 builds.
+- `ALLURE_MATRIX` uses `include` entries with `version` and upstream Git `ref`.
+  `RUSTFS_MATRIX` uses `include` entries with `version` and `rclone`.
+- `PORTAINER_SOURCE_IMAGE` is the full source image reference, and
+  `PORTAINER_TAG` is its GHCR mirror tag.
+
+See [PostgreSQL](docs/postgres.md) for its version matrix and base digest inputs.
+
 | Service                 | Versions | Build |
 |:------------------------|:---------|:------|
 | Varnish                 | 6.0, 7.0, 7.3, 7.5, 7.6, 7.7, 8.0 | [![Varnish build](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-varnish.yml/badge.svg?branch=main)](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-varnish.yml) |

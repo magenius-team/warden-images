@@ -2,6 +2,7 @@ ARG ENV_SOURCE_IMAGE
 ARG PHP_VERSION
 FROM ${ENV_SOURCE_IMAGE}:${PHP_VERSION}
 USER root
+ARG MAGENTO_CACHE_CLEAN_VERSION
 
 # Magerun
 ADD https://files.magerun.net/n98-magerun2.phar /usr/local/bin/n98-magerun2
@@ -31,7 +32,8 @@ RUN sed -i 's/\(#compdef n98-magerun2.phar\)/\1 n98-magerun2=n98-magerun2.phar n
 # Mage2 TV Cache
 RUN mkdir /home/www-data/mage-cache-clean \
     && cd /home/www-data/mage-cache-clean \
-    && composer2 require --no-interaction mage-os/magento-cache-clean:1.2.0 \
+    && test -n "$MAGENTO_CACHE_CLEAN_VERSION" \
+    && composer2 require --no-interaction "mage-os/magento-cache-clean:$MAGENTO_CACHE_CLEAN_VERSION" \
     && ln -s /home/www-data/mage-cache-clean/vendor/bin/cache-clean.js /usr/local/bin/cache-clean.js \
     && ln -s /home/www-data/mage-cache-clean/vendor/bin/cache-clean.js /usr/local/bin/cache-clean \
     && chmod +rx -R /home/www-data/mage-cache-clean

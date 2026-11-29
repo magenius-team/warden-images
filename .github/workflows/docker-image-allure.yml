@@ -21,9 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - version: '2.44.0'
+      matrix: ${{ fromJSON(vars.ALLURE_MATRIX) }}
     steps:
       - uses: actions/checkout@v7
 
@@ -44,10 +42,10 @@ jobs:
           context: images/allure
           platforms: linux/amd64,linux/arm64
           build-contexts: |
-            allure-source=https://github.com/fescobar/allure-docker-service.git#790d13f5e5283bcb839d68fe238546991af480db
+            allure-source=https://github.com/fescobar/allure-docker-service.git#${{ matrix.ref }}
           build-args: |
             ALLURE_RELEASE=${{ matrix.version }}
             BUILD_VERSION=${{ matrix.version }}
-            BUILD_REF=790d13f5e5283bcb839d68fe238546991af480db
+            BUILD_REF=${{ matrix.ref }}
           push: ${{ github.ref == 'refs/heads/main' && !env.ACT }}
           tags: ghcr.io/${{ github.repository_owner }}/allure:${{ matrix.version }}

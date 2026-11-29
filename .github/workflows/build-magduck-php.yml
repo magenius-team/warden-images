@@ -9,6 +9,9 @@ on:
       tag:
         required: true
         type: string
+      version:
+        required: true
+        type: string
       build-args:
         required: true
         type: string
@@ -32,6 +35,20 @@ jobs:
     outputs:
       digest: ${{ steps.publish.outputs.digest }}
     steps:
+      - name: Validate PHP selection
+        env:
+          RECIPE: ${{ inputs.recipe }}
+          TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" == "$VERSION" || "$TAG" == "$VERSION"-* ]]
+          [[ "$TAG" =~ ^[a-z0-9.-]+$ ]]
+          case "$RECIPE" in
+            base|node|magento2|xdebug3|spx|xhprof|blackfire) ;;
+            *) echo 'Unsupported PHP image recipe' >&2; exit 1 ;;
+          esac
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -61,21 +78,21 @@ jobs:
         env:
           IMAGE: ghcr.io/${{ github.repository_owner }}/php-fpm@${{ steps.publish.outputs.digest }}
           TAG: ${{ inputs.tag }}
+          VERSION: ${{ inputs.version }}
           RECIPE: ${{ inputs.recipe }}
         run: |
           set -euo pipefail
           repository="${IMAGE%@*}"
+          node_version=
+          if [[ "$TAG" =~ -node([0-9]+)(-|$) ]]; then node_version="${BASH_REMATCH[1]}"; fi
           for platform in linux/amd64 linux/arm64; do
             docker pull --platform "$platform" "$IMAGE"
             docker run --rm --platform "$platform" --entrypoint sh "$IMAGE" -ec '
               test "$(id -u)" = 1000
               test "$PWD" = /var/www/html
-              test "$(php -r "echo PHP_VERSION;")" = 8.4.28
+              test "$(php -r "echo PHP_VERSION;")" = "$3"
               php-fpm -t
-              case "$2" in
-                *-node22*) test "$(node -p "process.versions.node.split(String.fromCharCode(46))[0]")" = 22 ;;
-                *-node24*) test "$(node -p "process.versions.node.split(String.fromCharCode(46))[0]")" = 24 ;;
-              esac
+              if [ -n "$4" ]; then test "$(node -p "process.versions.node.split(String.fromCharCode(46))[0]")" = "$4"; fi
               case "$2" in
                 *-magento2*)
                   test -x /usr/local/bin/cache-clean
@@ -92,9 +109,9 @@ jobs:
                 xhprof) php --ri xhprof >/dev/null ;;
                 blackfire) php --ri blackfire >/dev/null && blackfire version ;;
               esac
-            ' smoke "$RECIPE" "$TAG"
+            ' smoke "$RECIPE" "$TAG" "$VERSION" "$node_version"
           done
-          series_tag="8.4${TAG#8.4.28}"
+          series_tag="${VERSION%.*}${TAG#"$VERSION"}"
           docker buildx imagetools create --tag "$repository:$TAG" \
             --tag "$repository:$series_tag" "$IMAGE"
           printf '%s %s\n' "$TAG" "$IMAGE" >> "$GITHUB_STEP_SUMMARY"

@@ -1,2 +1,3 @@
-FROM docker.io/library/postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+ARG POSTGRES_BASE_IMAGE
+FROM ${POSTGRES_BASE_IMAGE}
 LABEL org.opencontainers.image.source="https://github.com/magenius-team/warden-images"

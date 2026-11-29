@@ -1,12 +1,21 @@
 # PostgreSQL image
 
-This image wraps Docker Official Image PostgreSQL 17.12, preserving its
+This image wraps the configured Docker Official Image for PostgreSQL, preserving its
 entrypoint, command, authentication defaults and data layout. Set
 `POSTGRES_USER`, `POSTGRES_DB` and `POSTGRES_PASSWORD` for a new cluster.
-Persist `/var/lib/postgresql/data`. A different PostgreSQL major version
-requires an explicit database migration and its own checked image definition.
+Persist `/var/lib/postgresql/data` on PostgreSQL 17 and earlier or
+`/var/lib/postgresql` on PostgreSQL 18 and later. A different PostgreSQL major
+version requires an explicit database migration.
 
-The base is pinned by its multi-platform index digest. Its selected manifests:
+Set the repository Actions variable `POSTGRES_MATRIX` to a JSON object with
+the full release versions to build, for example `{"version":["17.12"]}`.
+`POSTGRES_BASE_DIGESTS` is an optional JSON object mapping version strings to
+upstream multi-platform index digests. Without a configured pin for a version,
+the workflow resolves its exact upstream tag once and reuses that index digest
+for both native jobs and publication. Local Dockerfile builds take the
+resolved official image reference through `POSTGRES_BASE_IMAGE`.
+
+The reviewed PostgreSQL 17.12 base has these manifests:
 
 | Platform | SHA-256 |
 | --- | --- |
