@@ -40,7 +40,7 @@ See [PostgreSQL](docs/postgres.md) for its version matrix and base digest inputs
 | Traefik | 3.5, 3.6, 3.8.0 | [![Traefik build](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-traefik.yml/badge.svg?branch=main)](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-traefik.yml) ||
 | Minio                   | latest | [![Minio build](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-minio.yml/badge.svg?branch=main)](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-minio.yml) |
 | Elasticvue              | latest | [![Elasticvue build](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-elasticvue.yml/badge.svg?branch=main)](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-elasticvue.yml) |
-| Buggregator | 1.13.7, 1.16.0, 2.1.0, 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.4.0, 2.4.1, 2.7.0, 2.9.0, 2.13.0, 2.16.1 | [![Buggregator build](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-buggregator.yml/badge.svg?branch=main)](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-buggregator.yml) ||||||||||||||
+| Buggregator | 1.13.7, 1.16.0, 2.1.0, 2.2.0, 2.2.1, 2.3.0, 2.3.1, 2.4.0, 2.4.1, 2.7.0, 2.9.0, 2.13.0, 2.16.1, 2.18.0 | [![Buggregator build](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-buggregator.yml/badge.svg?branch=main)](https://github.com/magenius-team/warden-images/actions/workflows/docker-image-buggregator.yml) |||||||||||||||
 
 ## Allure candidate (unbuilt and unpublished)
 
